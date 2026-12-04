@@ -4,6 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>دراسة الجدوى الاستثمارية لمشروع مجمع تجاري للمطاعم والمقاهي | Commercial Plaza Feasibility</title>
+    <meta name="description" content="دراسة الجدوى الاستثمارية لمشروع مجمع تجاري للمقاهي — بيلد وايز">
+    <meta property="og:title" content="دراسة الجدوى الاستثمارية لمشروع مجمع تجاري للمقاهي">
+    <meta property="og:description" content="التحليل المالي الكامل للمشروع — بيلد وايز | Build Wise">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="بيلد وايز | Build Wise">
+    <meta name="twitter:card" content="summary">
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@100..900&display=swap" rel="stylesheet">
     
     <script src="https://cdn.tailwindcss.com"></script>
@@ -172,6 +178,27 @@
                 irr = newIrr;
             }
             return null;
+        };
+
+        const safeLocalGet = (key) => { try { return window.localStorage ? window.localStorage.getItem(key) : null; } catch (e) { return null; } };
+        const safeLocalSet = (key, value) => { try { if (window.localStorage) window.localStorage.setItem(key, value); return true; } catch (e) { return false; } };
+
+        // رابط النسخة المنشورة؛ يُستخدم عند فتح الملف محلياً (file://) حتى يكون رابط المشاركة صالحاً للآخرين
+        const PUBLISHED_BASE_URL = 'https://buildwise-model.github.io/financial-model/';
+
+        // ترميز بيانات الدراسة داخل الرابط لمشاركتها مع أي شخص يفتح الرابط
+        const encodeStateToHash = (state) => {
+            try { return btoa(unescape(encodeURIComponent(JSON.stringify(state)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); } catch (e) { return ''; }
+        };
+        const decodeStateFromHash = (hash) => {
+            try {
+                const m = (hash || '').match(/[#&]data=([^&]+)/);
+                if (!m) return null;
+                let b64 = m[1].replace(/-/g, '+').replace(/_/g, '/');
+                while (b64.length % 4) b64 += '=';
+                const parsed = JSON.parse(decodeURIComponent(escape(atob(b64))));
+                return parsed && typeof parsed === 'object' ? parsed : null;
+            } catch (e) { return null; }
         };
 
         const sharePercents = (values, decimals = 2) => {
@@ -519,16 +546,24 @@
 
         const App = () => {
             let initialSavedState = {};
+            let loadedFromLink = false;
             try {
-                const local = localStorage.getItem('buildwise_plaza_data');
-                if (local) {
-                    initialSavedState = JSON.parse(local);
+                const fromLink = typeof window !== 'undefined' && window.location ? decodeStateFromHash(window.location.hash) : null;
+                if (fromLink) {
+                    initialSavedState = fromLink;
+                    loadedFromLink = true;
                 } else {
+                    let localState = null, embeddedState = null;
+                    const local = safeLocalGet('buildwise_plaza_data');
+                    if (local) localState = JSON.parse(local);
                     const stateEl = document.getElementById('app-state-data');
                     if (stateEl && stateEl.textContent) {
                         const parsed = JSON.parse(stateEl.textContent);
-                        if (Object.keys(parsed).length > 0) initialSavedState = parsed;
+                        if (Object.keys(parsed).length > 0) embeddedState = parsed;
                     }
+                    // تُعتمد النسخة الأحدث حفظاً، حتى لا تغطي بيانات قديمة في المتصفح على النسخة المنشورة
+                    if (localState && embeddedState) initialSavedState = safeNum(embeddedState.savedAt) > safeNum(localState.savedAt) ? embeddedState : localState;
+                    else initialSavedState = localState || embeddedState || {};
                 }
             } catch (e) { console.error("Could not load saved state", e); }
 
@@ -537,6 +572,12 @@
             const [isMobile, setIsMobile] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 1024 : false));
             const [isPrintingMode, setIsPrintingMode] = useState(false);
             const [saveMessage, setSaveMessage] = useState('');
+            const [shareUrl, setShareUrl] = useState('');
+            const [shareCopied, setShareCopied] = useState(false);
+            const [shortUrl, setShortUrl] = useState('');
+            const [shortBusy, setShortBusy] = useState(false);
+            const [shortError, setShortError] = useState('');
+            const shareInputRef = useRef(null);
             
             const [hoveredDimension, setHoveredDimension] = useState(null);
             const [lockedDimension, setLockedDimension] = useState(null);
@@ -562,29 +603,29 @@
                 return 'opacity-20 grayscale blur-[2px] transition-all duration-500';
             };
 
-            const [projectionYears, setProjectionYears] = useState(initialSavedState.projectionYears || 10);
+            const [projectionYears, setProjectionYears] = useState(initialSavedState.projectionYears || 5);
             const [discountRate, setDiscountRate] = useState(initialSavedState.discountRate || 10);
             const [fundingSettings, setFundingSettings] = useState(initialSavedState.fundingSettings || { type: 'external', bwAmount: 0 });
             
             const [landAreas, setLandAreas] = useState(initialSavedState.landAreas || {
-                width: 30, totalDepth: 30, parkingDepth: 6, buildingDepth: 10, sideSetback: 0, shopWidth: 5, hasStairs: true, stairsWidth: 2.5
+                width: 30, totalDepth: 30, parkingDepth: 6, buildingDepth: 10, sideSetback: 2, shopWidth: 4, hasStairs: false, stairsWidth: 2.5
             });
 
             const [costSettings, setCostSettings] = useState(initialSavedState.costSettings || {
-                skeletonCostPerSqm: 800, finishingCostPerSqm: 1000, basementSkeletonCostPerSqm: 800, basementFinishingCostPerSqm: 600, landscapeCostPerSqm: 600, landscapeFurnishingCost: 100000, rooftopFinishingCostPerSqm: 0, rooftopFurnishingCost: 0,
-                feasibilityTotal: 15000, designTotal: 40000, supervisionTotal: 30000, permitTotal: 15000,
-                insuranceTotal: 5000, mgmtTotal: 20000, utilityTotal: 25000, advertisingFenceTotal: 25000, otherIndirect: [], reservePct: 5 
+                skeletonCostPerSqm: 650, finishingCostPerSqm: 850, basementSkeletonCostPerSqm: 650, basementFinishingCostPerSqm: 550, landscapeCostPerSqm: 250, landscapeFurnishingCost: 100000, rooftopFinishingCostPerSqm: 0, rooftopFurnishingCost: 0,
+                feasibilityTotal: 10000, designTotal: 50000, supervisionTotal: 30000, permitTotal: 20000,
+                insuranceTotal: 10000, mgmtTotal: 30000, utilityTotal: 50000, advertisingFenceTotal: 25000, otherIndirect: [], reservePct: 3 
             });
 
             const [rentSettings, setRentSettings] = useState(initialSavedState.rentSettings || {
-                shopSales: {}, defaultDailySales: 3000, revenueSharePct: 10, occupancyRate: 90, 
-                annualLandRent: 150000, annualOtherOpex: 60000,
+                shopSales: { 0: 6000, 1: 5000, 2: 4000, 3: 4500, 4: 4000, 5: 5000 }, defaultDailySales: 3000, revenueSharePct: 10, occupancyRate: 90, 
+                annualLandRent: 350000, annualOtherOpex: 220000,
                 leasingScenario: 'revenue_share', fixedRentParams: {}, defaultFixedRent: 15000
             });
 
             const [profitDistSettings, setProfitDistSettings] = useState(initialSavedState.profitDistSettings || {
-                paybackRatePct: 70, investorPrePaybackShare: 20, bwPrePaybackShare: 10, 
-                investorPostPaybackShare: 50, bwPostPaybackShare: 50,
+                paybackRatePct: 100, investorPrePaybackShare: 0, bwPrePaybackShare: 0, 
+                investorPostPaybackShare: 60, bwPostPaybackShare: 40,
                 exitStrategy: 'full_duration', targetRoiPct: 100
             });
 
@@ -620,18 +661,12 @@
             }, []);
 
             const handleExportHTML = () => {
-                const currentState = { projectionYears, discountRate, landAreas, costSettings, rentSettings, profitDistSettings, fundingSettings };
+                const currentState = { projectionYears, discountRate, landAreas, costSettings, rentSettings, profitDistSettings, fundingSettings, savedAt: Date.now() };
                 
-                let stateScript = document.getElementById('app-state-data');
-                if (!stateScript) {
-                    stateScript = document.createElement('script');
-                    stateScript.id = 'app-state-data';
-                    stateScript.type = 'application/json';
-                    document.head.appendChild(stateScript);
-                }
-                stateScript.textContent = JSON.stringify(currentState);
-
-                const htmlContent = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+                // التصدير من نسخة نظيفة للصفحة: بدون الكود المُترجم ولا المحتوى المرسوم، حتى لا يعمل التطبيق مرتين عند فتح الملف المنشور
+                const stateJson = JSON.stringify(currentState).replace(/</g, '\\u003c');
+                const baseHtml = window.__BW_PRISTINE_HTML__ || document.documentElement.outerHTML;
+                const htmlContent = "<!DOCTYPE html>\n" + baseHtml.replace(/(<script id="app-state-data" type="application\/json">)[\s\S]*?(<\/script>)/, (m, a, b) => a + stateJson + b);
                 const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
@@ -644,11 +679,68 @@
             };
 
             const handleSaveData = () => {
-                const currentState = { projectionYears, discountRate, landAreas, costSettings, rentSettings, profitDistSettings, fundingSettings };
-                localStorage.setItem('buildwise_plaza_data', JSON.stringify(currentState));
+                const currentState = { projectionYears, discountRate, landAreas, costSettings, rentSettings, profitDistSettings, fundingSettings, savedAt: Date.now() };
+                safeLocalSet('buildwise_plaza_data', JSON.stringify(currentState));
+                if (window.location.protocol !== 'file:' && window.location.host) {
+                    try { window.history.replaceState(null, '', window.location.pathname + window.location.search + '#data=' + encodeStateToHash(currentState)); } catch (e) {}
+                }
                 setSaveMessage('تم الحفظ بنجاح');
                 setTimeout(() => setSaveMessage(''), 3000);
             };
+
+            const buildShareUrl = (state) => {
+                const isLocalFile = window.location.protocol === 'file:' || !window.location.host;
+                const base = isLocalFile ? PUBLISHED_BASE_URL : (window.location.origin + window.location.pathname + window.location.search);
+                return base + '#data=' + encodeStateToHash(state);
+            };
+
+            const handleShareLink = () => {
+                const currentState = { projectionYears, discountRate, landAreas, costSettings, rentSettings, profitDistSettings, fundingSettings, savedAt: Date.now() };
+                safeLocalSet('buildwise_plaza_data', JSON.stringify(currentState));
+                const url = buildShareUrl(currentState);
+                if (window.location.protocol !== 'file:' && window.location.host) {
+                    try { window.history.replaceState(null, '', url); } catch (e) {}
+                }
+                setShareUrl(url);
+                setShareCopied(false);
+                setShortUrl('');
+                setShortError('');
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(url).then(() => setShareCopied(true)).catch(() => {});
+                }
+            };
+
+            // اختصار الرابط عبر خدمة is.gd (تعمل فقط عند وجود اتصال بالإنترنت)
+            const handleShortenUrl = () => {
+                if (!shareUrl || shortBusy) return;
+                setShortBusy(true);
+                setShortError('');
+                fetch('https://is.gd/create.php?format=json&url=' + encodeURIComponent(shareUrl))
+                    .then(r => r.json())
+                    .then(j => {
+                        if (j && j.shorturl) {
+                            setShortUrl(j.shorturl);
+                            setShareCopied(false);
+                            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(j.shorturl).then(() => setShareCopied(true)).catch(() => {});
+                        } else {
+                            setShortError('تعذّر اختصار الرابط حالياً، استخدم الرابط الكامل.');
+                        }
+                    })
+                    .catch(() => setShortError('تعذّر اختصار الرابط حالياً، استخدم الرابط الكامل.'))
+                    .then(() => setShortBusy(false));
+            };
+
+            const copyShareUrl = () => {
+                const toCopy = shortUrl || shareUrl;
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(toCopy).then(() => setShareCopied(true)).catch(() => {});
+                }
+                if (shareInputRef.current) { shareInputRef.current.select(); try { document.execCommand('copy'); setShareCopied(true); } catch (e) {} }
+            };
+
+            useEffect(() => {
+                if (loadedFromLink) { setSaveMessage('تم تحميل بيانات الدراسة من الرابط'); setTimeout(() => setSaveMessage(''), 4000); }
+            }, []);
 
             const calc = useMemo(() => {
                 const width = Math.max(0, safeNum(landAreas.width));
@@ -1150,7 +1242,11 @@
                                </div>
                            </div>
                            <div className="flex items-center gap-3">
-                               {saveMessage && <span className="text-sm font-bold text-emerald-600 bg-emerald-50 px-3 py-1.5 rounded-lg animate-pulse hidden sm:block">{saveMessage}</span>}
+                               {saveMessage && <span className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] shadow-lg sm:shadow-none sm:static sm:translate-x-0 text-sm font-bold text-emerald-600 bg-emerald-50 border border-emerald-200 sm:border-0 px-3 py-1.5 rounded-lg animate-pulse whitespace-nowrap">{saveMessage}</span>}
+                               <button onClick={handleShareLink} className="flex items-center gap-2 px-4 py-2 bg-[#FFFAF3] text-[#8C3B19] hover:bg-[#BD8F3F] hover:text-white rounded-xl font-bold transition-all border border-[#BD8F3F]/40 shadow-sm text-sm">
+                                   <Icon name="share-2" className="w-4 h-4" />
+                                   <span>مشاركة الرابط</span>
+                               </button>
                                <button onClick={handleSaveData} className="flex items-center gap-2 px-4 py-2 bg-emerald-50 text-emerald-600 hover:bg-emerald-600 hover:text-white rounded-xl font-bold transition-all border border-emerald-200 shadow-sm text-sm">
                                    <Icon name="save" className="w-4 h-4" />
                                    <span className="hidden sm:inline">حفظ البيانات</span>
@@ -2484,17 +2580,20 @@
                                                         </div>
                                                     )}
 
-                                                    <div className="flex w-full h-full pb-6 pt-1 px-1 gap-1">
-                                                        {Array.from({length: Math.floor(calc.width / 2.5)}).map((_, i) => (
-                                                            <div key={i} className="flex-1 border-2 border-white rounded-sm flex items-center justify-center bg-slate-400/20">
-                                                                <Icon name="car" className="w-5 h-5 text-slate-500 rotate-180 opacity-80" />
+                                                    {/* مواقف بزاوية 45 درجة: طول الرصيف لكل موقف = 2.5م ÷ جا45 ≈ 3.54م */}
+                                                    <div className="flex w-full h-full pb-6 pt-1 px-1 gap-1 -mx-2">
+                                                        {Array.from({length: Math.floor(calc.width / 3.54)}).map((_, i) => (
+                                                            <div key={i} className="flex-1 border-2 border-white rounded-sm flex items-center justify-center bg-slate-400/20" style={{ transform: 'skewX(-45deg)' }}>
+                                                                <span className="flex items-center justify-center" style={{ transform: 'skewX(45deg) rotate(-45deg)' }}>
+                                                                    <Icon name="car" className="w-5 h-5 text-slate-500 opacity-80" />
+                                                                </span>
                                                             </div>
                                                         ))}
                                                     </div>
                                                     <div className="absolute bottom-1 left-0 right-0 flex justify-center z-10 pointer-events-none">
                                                         <div className="flex items-center gap-2 bg-slate-800 text-white px-3 py-1 rounded-md shadow text-xs font-bold">
                                                             <Icon name="parking-square" className="w-4 h-4 text-blue-400" />
-                                                            <span>مواقف سيارات (~{Math.floor(calc.width / 2.5)} موقف)</span>
+                                                            <span>مواقف سيارات بزاوية 45° (~{Math.floor(calc.width / 3.54)} موقف)</span>
                                                             <span className="text-slate-300 text-[10px]">({formatDisplay(calc.width, 1)}م × {formatDisplay(landAreas.parkingDepth, 1)}م)</span>
                                                         </div>
                                                     </div>
@@ -3103,6 +3202,56 @@
                             </div>
                         </div>
                     </main>
+
+                    {shareUrl && (
+                        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 print:hidden" onClick={() => setShareUrl('')}>
+                            <div className="absolute inset-0 bg-[#30261D]/70 backdrop-blur-sm"></div>
+                            <div className="relative w-full max-w-xl bg-white rounded-[2rem] shadow-[0_25px_60px_rgba(48,38,29,0.45)] border border-[#BD8F3F]/30 overflow-hidden fade-in" onClick={(e) => e.stopPropagation()}>
+                                <div className="bg-gradient-to-l from-[#30261D] via-[#3d2f22] to-[#8C3B19] px-6 py-5 flex items-center justify-between gap-4">
+                                    <div className="flex items-center gap-3 min-w-0">
+                                        <div className="p-2.5 bg-white/15 text-[#BD8F3F] rounded-xl shrink-0"><Icon name="share-2" className="w-5 h-5" /></div>
+                                        <div className="flex flex-col min-w-0">
+                                            <span className="font-black text-white text-lg">مشاركة الدراسة</span>
+                                            <span className="text-[10px] font-bold text-[#BD8F3F] uppercase tracking-[0.2em]" dir="ltr">Share Feasibility Study</span>
+                                        </div>
+                                    </div>
+                                    <button onClick={() => setShareUrl('')} className="p-2 rounded-xl bg-white/10 text-white/70 hover:bg-white/20 hover:text-white transition-colors shrink-0"><Icon name="x" className="w-5 h-5" /></button>
+                                </div>
+                                <div className="p-6 space-y-4">
+                                    <p className="text-sm font-bold text-slate-600 leading-relaxed">الرابط التالي يحمل بيانات الدراسة الحالية بالكامل. أي شخص يفتحه سيشاهد نفس الأرقام مباشرة.</p>
+                                    <div className="flex items-center gap-2 bg-slate-50 border-2 border-slate-200 rounded-2xl p-2 focus-within:border-[#BD8F3F]">
+                                        <input ref={shareInputRef} readOnly value={shortUrl || shareUrl} onFocus={(e) => e.target.select()} dir="ltr" className="flex-1 min-w-0 bg-transparent text-xs font-bold text-slate-600 px-2 py-2 truncate" style={{ textAlign: 'left' }} />
+                                        <button onClick={copyShareUrl} className={`shrink-0 flex items-center gap-2 px-4 py-2.5 rounded-xl font-black text-sm transition-all ${shareCopied ? 'bg-emerald-600 text-white' : 'bg-[#BD8F3F] text-white hover:bg-[#8C3B19]'}`}>
+                                            <Icon name={shareCopied ? 'check' : 'copy'} className="w-4 h-4" />
+                                            <span>{shareCopied ? 'تم النسخ' : 'نسخ الرابط'}</span>
+                                        </button>
+                                    </div>
+                                    {!shortUrl && (
+                                        <button onClick={handleShortenUrl} disabled={shortBusy} className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 border-dashed border-[#BD8F3F]/50 text-[#8C3B19] font-black text-sm hover:bg-[#FFFAF3] transition-all disabled:opacity-60">
+                                            <Icon name={shortBusy ? 'loader-2' : 'link'} className={`w-4 h-4 ${shortBusy ? 'animate-spin' : ''}`} />
+                                            <span>{shortBusy ? 'جاري الاختصار...' : 'تحويله إلى رابط قصير'}</span>
+                                        </button>
+                                    )}
+                                    {shortUrl && (
+                                        <div className="flex items-center gap-2.5 bg-emerald-50 border border-emerald-200 rounded-xl p-3.5">
+                                            <Icon name="check-circle" className="w-4 h-4 text-emerald-600 shrink-0" />
+                                            <span className="text-[11px] font-bold text-emerald-700 leading-relaxed">تم اختصار الرابط. يمكنك الآن لصقه في أي رسالة.</span>
+                                        </div>
+                                    )}
+                                    {shortError && (
+                                        <div className="flex items-center gap-2.5 bg-rose-50 border border-rose-200 rounded-xl p-3.5">
+                                            <Icon name="alert-circle" className="w-4 h-4 text-rose-600 shrink-0" />
+                                            <span className="text-[11px] font-bold text-rose-700 leading-relaxed">{shortError}</span>
+                                        </div>
+                                    )}
+                                    <div className="flex items-start gap-2.5 bg-[#FFFAF3] border border-[#BD8F3F]/25 rounded-xl p-3.5">
+                                        <Icon name="info" className="w-4 h-4 text-[#8C3B19] shrink-0 mt-0.5" />
+                                        <span className="text-[11px] font-bold text-[#8C3B19] leading-relaxed">الرابط الكامل طويل لأنه يحمل كل أرقام الدراسة بدون خادم. لرابط ثابت وقصير، انشر الدراسة على الموقع ثم شارك عنوانه مباشرة.</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    )}
                 </div>
             );
         };
@@ -3110,5 +3259,6 @@
         const root = ReactDOM.createRoot(document.getElementById('root'));
         root.render(<App />);
     </script>
+    <script>window.__BW_PRISTINE_HTML__ = document.documentElement.outerHTML;</script>
 </body>
 </html>
